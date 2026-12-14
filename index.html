@@ -27,7 +27,8 @@
   .tab{flex:1;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:5px 0;font:inherit;font-size:15px;color:var(--mute);cursor:pointer}
   .tab[aria-selected=true]{color:#fff;border-color:transparent;background:var(--accent);font-weight:600}
   .tab small{display:block;font-size:11px;opacity:.85}
-  .tools{display:flex;justify-content:space-between;align-items:center;margin:10px 0 4px;font-size:14px;color:var(--mute)}
+  .tools{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0 4px;font-size:14px;color:var(--mute)}
+  #subjLeft{flex-basis:100%}
   .tools label{display:flex;align-items:center;gap:6px;cursor:pointer}
   .howto{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:12px 0;font-size:14px}
   .howto ol{margin:4px 0 0;padding-left:20px}
@@ -47,6 +48,10 @@
   .sec.done .name .t{text-decoration:line-through;text-decoration-color:#bbb}
   .caret{flex:none;color:var(--mute);font-size:13px;transition:transform .2s}
   .sec.open .caret{transform:rotate(90deg)}
+  .pre{font-size:11px;background:#fdeceb;color:#b3261e;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:2px}
+  .sec.done .pre{background:#eee;color:#888}
+  .prelink{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--card);border:1.5px solid var(--phy);border-radius:12px;padding:10px 12px;margin:12px 0;color:var(--ink);text-decoration:none;font-size:15px}
+  .prelink b{color:var(--phy)}
   .book{font-size:11px;background:#efe9dc;color:#7a6a3d;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:2px}
   .vids{display:none;padding:0 14px 10px 54px}
   .sec.open .vids{display:block}
@@ -65,6 +70,7 @@
   footer{font-size:12px;color:var(--mute);margin-top:24px;text-align:center}
   footer button{font:inherit;color:var(--dead);background:none;border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin-top:8px}
   .hide-done .sec.done{display:none}
+  .only-weak .sec:not(.weak){display:none}
   
 </style>
 </head>
@@ -83,9 +89,12 @@
 
 <div class="banner" id="inapp">你現在是用 LINE（或其他 App）內建的瀏覽器開啟，勾選紀錄可能會消失。請點右上角選單，改用 Safari 或 Chrome 開啟。</div>
 
+<a class="prelink" href="pretest.html" id="prelink"><span><b>先做前測</b><br><span style="font-size:13px;color:var(--mute)">每科 12 題歷屆學測題，答錯的小節會自動標出來</span></span><span>→</span></a>
+
 <div class="howto">
   <b>怎麼用</b>
   <ol>
+    <li>建議先做前測。標了「前測答錯」的小節，請優先看。</li>
     <li>小節名稱你已經會了，就點左邊的方框打勾 ✓。</li>
     <li>還沒勾的，點小節名稱展開影片，從上往下看。</li>
     <li>看完一支就勾掉，最上面會自動算還剩幾分鐘。</li>
@@ -97,6 +106,7 @@
 
 <div class="tools">
   <label><input type="checkbox" id="hideDone"> 只顯示還不熟的</label>
+  <label><input type="checkbox" id="onlyWeak"> 只看前測答錯</label>
   <span id="subjLeft"></span>
 </div>
 <main id="list"></main>
@@ -113,10 +123,10 @@ const EXAM = new Date('2027-01-22T08:00:00+08:00');
 const KEY = 'gsat-sci-checklist-v1';
 const COLORS = {物理:'var(--phy)',化學:'var(--chem)',生物:'var(--bio)',地科:'var(--earth)'};
 
-let mem = {sec:{}, vid:{}, tab:'物理', hide:false};
+let mem = {sec:{}, vid:{}, tab:'物理', hide:false, pre:{}, preRes:{}};
 function load(){ try{ const s = localStorage.getItem(KEY); if(s) mem = Object.assign(mem, JSON.parse(s)); }catch(e){} }
 function save(){ try{ localStorage.setItem(KEY, JSON.stringify(mem)); }catch(e){} }
-load();
+load(); mem.pre = mem.pre || {}; mem.preRes = mem.preRes || {};
 
 const fmt = s => { const m = Math.round(s/60); return m >= 60 ? `${Math.floor(m/60)} 時 ${m%60} 分` : `${m} 分`; };
 const playable = v => v.k !== 'dead';
@@ -160,7 +170,7 @@ function renderStats(){
 function renderList(){
   const S = DATA.find(s => s.s === mem.tab);
   const list = document.getElementById('list');
-  list.className = mem.hide ? 'hide-done' : '';
+  list.className = (mem.hide ? 'hide-done ' : '') + (mem.onlyWeak ? 'only-weak' : '');
   document.documentElement.style.setProperty('--accent', COLORS[S.s]);
   list.innerHTML = '';
   let visible = 0;
@@ -168,16 +178,17 @@ function renderList(){
     const card = document.createElement('section'); card.className = 'chap';
     const dn = C.x.filter(x=>mem.sec[x.id]).length;
     if(mem.hide && dn === C.x.length) continue;
+    if(mem.onlyWeak && !C.x.some(x=>mem.pre[x.id]==='w')) continue;
     card.innerHTML = `<h2><span><span class="n">第 ${C.n} 章</span>${C.name}</span><span class="p">${dn}/${C.x.length} 已熟</span></h2>` +
       (C.note ? `<div class="cnote">${C.note}</div>` : '');
     for(const x of C.x){
       const sec = document.createElement('div');
-      sec.className = 'sec' + (mem.sec[x.id] ? ' done' : '');
+      sec.className = 'sec' + (mem.sec[x.id] ? ' done' : '') + (mem.pre[x.id]==='w' ? ' weak' : '');
       const dur = x.v.filter(playable).reduce((a,v)=>a+v.d,0);
       const meta = x.book ? '平台沒有影片，請看課本' : (dur ? `${x.v.length} 支 · ${fmt(dur)}` : '影片暫時無法播放，請看課本');
       sec.innerHTML = `<div class="row">
           <button class="chk" aria-label="我已熟悉：${x.name}" aria-pressed="${!!mem.sec[x.id]}">✓</button>
-          <button class="name"><span class="t">${x.name}</span>${x.book?'<span class="book">📖 課本</span>':''}<span class="m">${meta}</span></button>
+          <button class="name"><span class="t">${x.name}</span>${x.book?'<span class="book">📖 課本</span>':''}${mem.pre[x.id]==='w'?'<span class="pre">前測答錯</span>':''}<span class="m">${meta}</span></button>
           ${x.v.length ? '<span class="caret">▶</span>' : ''}
         </div>`;
       if(x.v.length){
@@ -202,17 +213,20 @@ function renderList(){
     }
     list.appendChild(card);
   }
-  if(!visible) list.innerHTML = '<p class="empty">這一科都勾完了 🎉 換下一科吧。</p>';
+  if(!visible) list.innerHTML = mem.onlyWeak ? '<p class="empty">這一科沒有前測答錯的小節。</p>' : '<p class="empty">這一科都勾完了 🎉 換下一科吧。</p>';
 }
 
 function render(){ renderTabs(); renderStats(); renderList(); }
 
 document.getElementById('hideDone').checked = mem.hide;
+document.getElementById('onlyWeak').checked = !!mem.onlyWeak;
+document.getElementById('onlyWeak').onchange = e => { mem.onlyWeak = e.target.checked; save(); renderList(); };
+{ const n = Object.keys(mem.preRes).length; if(n){ const pl = document.getElementById('prelink'); pl.querySelector('b').textContent = n===4 ? '前測已完成（可重做）' : `前測：已完成 ${n}/4 科`; } }
 document.getElementById('hideDone').onchange = e => { mem.hide = e.target.checked; save(); renderList(); };
 { const rb = document.getElementById('reset'); let armed = null;
   rb.onclick = () => {
     if(!armed){ rb.textContent = '再按一次確認清除（無法復原）'; armed = setTimeout(()=>{ armed=null; rb.textContent='清除我的所有勾選'; }, 4000); return; }
-    clearTimeout(armed); armed = null; mem.sec = {}; mem.vid = {}; save(); render(); rb.textContent = '已清除';
+    clearTimeout(armed); armed = null; mem.sec = {}; mem.vid = {}; mem.pre = {}; mem.preRes = {}; save(); render(); rb.textContent = '已清除';
   };
 }
 if(/Line\/|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent)) document.getElementById('inapp').style.display = 'block';
